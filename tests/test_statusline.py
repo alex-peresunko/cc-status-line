@@ -401,26 +401,32 @@ def test_build_segments_tokens_absent_without_usage():
     assert "↓" not in joined(segs)
 
 
+def test_build_segments_ctx_icon_instead_of_bar_by_default():
+    text = joined(make_segments())
+    assert "| 📚 123k/1M (30%) |" in text
+    assert "█" not in text and "░" not in text
+
+
 def test_build_segments_ctx_bar_shows_context_size():
-    assert "███░░░░░░░ 123k/1M (30%) |" in joined(make_segments())
-    assert "███░░░░░░░ 123k (30%) |" in joined(make_segments(ctx_size=0))
-    assert "███░░░░░░░ 30% |" in joined(make_segments(total_in=0))
+    assert "███░░░░░░░ 123k/1M (30%) |" in joined(make_segments(context_bar=True))
+    assert "███░░░░░░░ 123k (30%) |" in joined(make_segments(context_bar=True, ctx_size=0))
+    assert "███░░░░░░░ 30% |" in joined(make_segments(context_bar=True, total_in=0))
 
 
 def test_build_segments_ctx_bar_green():
-    segs = make_segments(used_pct=20.0)
+    segs = make_segments(used_pct=20.0, context_bar=True)
     bar_seg = next(s for s in segs if "░" in s or "█" in s)
     assert sl.GREEN in bar_seg
 
 
 def test_build_segments_ctx_bar_yellow():
-    segs = make_segments(used_pct=60.0)
+    segs = make_segments(used_pct=60.0, context_bar=True)
     bar_seg = next(s for s in segs if "░" in s or "█" in s)
     assert sl.YELLOW in bar_seg
 
 
 def test_build_segments_ctx_bar_red():
-    segs = make_segments(used_pct=80.0)
+    segs = make_segments(used_pct=80.0, context_bar=True)
     bar_seg = next(s for s in segs if "░" in s or "█" in s)
     assert sl.RED in bar_seg
 

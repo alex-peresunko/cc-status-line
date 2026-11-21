@@ -371,6 +371,7 @@ def build_segments(
     profile_default: bool = True,
     ctx_warn: int = 50,
     ctx_crit: int = 80,
+    context_bar: bool = False,
     bar_width: int = 10,
     cache_ttl: int = CACHE_TTL,
     _git_branch_fn=git_branch,
@@ -408,7 +409,7 @@ def build_segments(
     if isinstance(cost_usd, (int, float)):
         parts.append(f"{DIM}${cost_usd:.4f}{RESET}")
 
-    # 4. Context bar
+    # 4. Context fill
     if used_pct is not None:
         used_int = round(float(used_pct))
         if used_int >= ctx_crit:
@@ -417,11 +418,14 @@ def build_segments(
             color = YELLOW
         else:
             color = GREEN
-        filled = min(round(used_int / 100 * bar_width), bar_width)
-        bar = "█" * filled + "░" * (bar_width - filled)
         size = f"/{format_tokens(ctx_size)}" if ctx_size else ""
         fill = f"{format_tokens(total_in)}{size} ({used_int}%)" if total_in else f"{used_int}%"
-        parts.append(f"{color}{bar} {fill}{RESET}")
+        if context_bar:
+            filled = min(round(used_int / 100 * bar_width), bar_width)
+            fill = "█" * filled + "░" * (bar_width - filled) + " " + fill
+        else:
+            fill = "📚 " + fill
+        parts.append(f"{color}{fill}{RESET}")
 
     # 5. Cache expiry countdown
     remaining = _cache_left_fn(cache_expires_at, transcript_path, cache_ttl)
@@ -498,6 +502,7 @@ def main() -> None:
         profile_default=profile_default,
         ctx_warn=config.display.ctx_warn,
         ctx_crit=config.display.ctx_crit,
+        context_bar=config.display.context_bar,
         bar_width=config.display.bar_width,
         cache_ttl=config.cache.ttl,
     )

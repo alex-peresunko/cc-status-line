@@ -20,6 +20,7 @@ CACHE_TTL = 300
 class Display:
     ctx_warn: int = 50
     ctx_crit: int = 80
+    context_bar: bool = False
     bar_width: int = 10
 
 

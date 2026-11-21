@@ -5,6 +5,7 @@
 [display]
 ctx_warn  = 50
 ctx_crit  = 80
+context_bar = false
 bar_width = 10
 
 [cache]
