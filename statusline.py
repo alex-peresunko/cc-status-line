@@ -124,27 +124,42 @@ def awaiting_response(transcript_path: str) -> bool:
 _TASK_ID = re.compile(r"<task-id>([^<]+)</task-id>")
 
 
-def background_agents_running(transcript_path: str) -> bool:
-    """True while a background subagent launched in the transcript tail has not reported completion.
+def background_tasks_running(transcript_path: str) -> bool:
+    """True while a background subagent or shell launched in the transcript tail has not finished.
 
-    A launch is a tool result with status "async_launched"; completion is a user entry holding
-    a <task-notification> for the same agent id. A launch older than the tail is not seen.
+    A launch is a tool result with status "async_launched" (agent) or a "backgroundTaskId" (shell).
+    It finishes with a <task-notification> naming its id, which Claude Code records as a user entry when
+    delivered while idle, but only as a "queue-operation" enqueue and a "queued_command" attachment when
+    absorbed mid-turn; or with a TaskStop result carrying its "task_id". A launch older than the tail is not seen.
     """
-    running = set()
+    running, finished = set(), set()
     for line in _transcript_tail(transcript_path) or []:
         try:
             entry = json.loads(line)
         except ValueError:
             continue
-        if not isinstance(entry, dict) or entry.get("isSidechain") or entry.get("type") != "user":
+        if not isinstance(entry, dict) or entry.get("isSidechain"):
             continue
-        launch = entry.get("toolUseResult")
-        if isinstance(launch, dict) and launch.get("status") == "async_launched" and launch.get("agentId"):
-            running.add(launch["agentId"])
-        content = (entry.get("message") or {}).get("content")
-        if isinstance(content, str) and content.startswith("<task-notification>"):
-            running.difference_update(_TASK_ID.findall(content))
-    return bool(running)
+        kind = entry.get("type")
+        if kind == "queue-operation" and entry.get("operation") == "enqueue":
+            notice = entry.get("content")
+        elif kind == "attachment":
+            notice = (entry.get("attachment") or {}).get("prompt")
+        elif kind == "user":
+            notice = (entry.get("message") or {}).get("content")
+            result = entry.get("toolUseResult")
+            if isinstance(result, dict):
+                if result.get("status") == "async_launched" and result.get("agentId"):
+                    running.add(result["agentId"])
+                if result.get("backgroundTaskId"):
+                    running.add(result["backgroundTaskId"])
+                if isinstance(result.get("task_id"), str):
+                    finished.add(result["task_id"])
+        else:
+            continue
+        if isinstance(notice, str) and notice.startswith("<task-notification>"):
+            finished.update(_TASK_ID.findall(notice))
+    return bool(running - finished)
 
 
 def last_prompt(transcript_path: str) -> str | None:
@@ -167,6 +182,22 @@ def last_prompt(transcript_path: str) -> str | None:
             texts = [b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text"]
             if texts:
                 return "".join(texts).strip()
+    return None
+
+
+def last_compaction(transcript_path: str) -> float | None:
+    """Epoch time of the latest main-thread compaction in the transcript tail, None if none is found.
+
+    Claude Code writes the "compact_boundary" entry when a compaction finishes, in the same transcript.
+    """
+    for line in reversed(_transcript_tail(transcript_path) or []):
+        try:
+            entry = json.loads(line)
+            if entry.get("subtype") != "compact_boundary" or entry.get("isSidechain"):
+                continue
+            return datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00")).timestamp()
+        except (ValueError, KeyError, AttributeError, TypeError):
+            continue
     return None
 
 
@@ -467,19 +498,22 @@ def build_context(
     *,
     _cache_left_fn=cache_left,
     _tool_in_flight_fn=tool_in_flight,
-    _background_agents_fn=background_agents_running,
+    _background_tasks_fn=background_tasks_running,
     _awaiting_response_fn=awaiting_response,
     _last_prompt_fn=last_prompt,
+    _last_compaction_fn=last_compaction,
     _now=time.time,
 ) -> Context:
     return Context(
         session_id=fields["session_id"],
         total_in=fields["total_in"],
+        ctx_size=fields["ctx_size"],
         cache_remaining=_cache_left_fn(fields["cache_expires_at"], fields["transcript_path"], cache_ttl),
         tool_in_flight=_tool_in_flight_fn(fields["transcript_path"]),
-        background_agents=_background_agents_fn(fields["transcript_path"]),
+        background_tasks=_background_tasks_fn(fields["transcript_path"]),
         awaiting_response=_awaiting_response_fn(fields["transcript_path"]),
         last_prompt=_last_prompt_fn(fields["transcript_path"]),
+        last_compaction=_last_compaction_fn(fields["transcript_path"]),
         env=env,
         now=_now(),
         state_dir=_TMP,

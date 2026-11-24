@@ -17,7 +17,8 @@ ttl = 300            # seconds; used only when Claude Code sends no prompt_cache
 # Caveat: a half-typed prompt at that moment gets "/compact" appended to it.
 [features.auto_compact]
 enabled = false
-tokens  = 150000     # compact at or above this many context tokens
+tokens  = 150000     # compact at or above this many context tokens (ping instead while background tasks run)
 within  = 30         # ... when this many seconds or fewer of cache remain
 keep_warm_minutes = 60  # below tokens, ping instead to keep the cache warm this long past its expiry; 0 = off
 keep_warm_min_tokens = 10000  # ... but never ping a context smaller than this (e.g. just after /clear)
+pause_percent = 50  # while busy at this % of the context window (tmux only), ask Claude to pause, then compact and resume; 0 = off

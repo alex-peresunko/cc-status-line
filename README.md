@@ -85,10 +85,11 @@ ttl = 300            # seconds; used only when Claude Code sends no prompt_cache
 
 [features.auto_compact]
 enabled = false
-tokens  = 150000     # compact at or above this many context tokens
+tokens  = 150000     # compact at or above this many context tokens (ping instead while background tasks run)
 within  = 30         # ... when this many seconds or fewer of cache remain
 keep_warm_minutes = 60  # below tokens, ping instead to keep the cache warm this long past its expiry; 0 = off
 keep_warm_min_tokens = 10000  # ... but never ping a context smaller than this (e.g. just after /clear)
+pause_percent = 50  # while busy at this % of the context window (tmux only), ask Claude to pause, then compact and resume; 0 = off
 ```
 
 Environment variables override the file: `CLAUDE_STATUS_CTX_WARN`, `CLAUDE_STATUS_CTX_CRIT`, `CLAUDE_STATUS_BAR_WIDTH`, `CLAUDE_STATUS_CACHE_TTL`. Set `CLAUDE_STATUS_CONFIG` to read the config from another path.
@@ -105,8 +106,11 @@ Compacting while the prompt cache is still warm is far cheaper than after it exp
 
 Below `tokens` it types a short keep-alive ping instead, which tells Claude to ignore it and reply "ok". Its turn refreshes the cache. Pings stop once the cache has been kept warm for `keep_warm_minutes` past the moment it would have expired; any prompt of your own starts a new streak. A context below `keep_warm_min_tokens` (default 10000, e.g. right after `/clear`) is never pinged and is left to expire. Each ping reads the whole context from cache (0.05× the input price on Opus 5.5) to avoid a full re-write later (1.25×, or 2× for the 1-hour cache), so it pays off only if you are likely to come back within that time.
 
-- Works in **tmux** and **iTerm2** (detected automatically); does nothing elsewhere.
-- Waits while a tool call is in flight or background subagents are running, so it never answers a permission prompt by accident.
+A long task can keep Claude busy past every cache window. In tmux, once the context reaches `pause_percent` of the context window while Claude is working, the feature types a request to stop after the current step. That request is sent once. When Claude is next idle, either paused or done, and no background tasks are running, it types `/compact`. When the compaction finishes, it types "Compaction is done. Please resume." If you compact by hand first, the flow is cancelled. If you send a prompt of your own after the compaction, it ends without the resume message.
+
+- Works in **tmux** and **iTerm2** (detected automatically); does nothing elsewhere. The busy-session flow is tmux only.
+- At or above `tokens`, while background subagents or shells are running, it pings instead of compacting, without the `keep_warm_minutes` limit; `/compact` follows in the first window after they finish.
+- Waits while a tool call is in flight, so it never answers a permission prompt by accident.
 - In tmux it also waits while text is typed in the input box.
 
 > [!WARNING]

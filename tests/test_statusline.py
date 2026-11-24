@@ -129,7 +129,7 @@ def test_cache_left_falls_back_to_transcript(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# tool_in_flight / background_agents_running
+# tool_in_flight / background_tasks_running
 # ---------------------------------------------------------------------------
 
 def tool_use(*ids, **extra):
@@ -198,38 +198,67 @@ def finished(*agent_ids, **extra):
     return entry("user", 5, message={"content": f"<task-notification>\n{body}</task-notification>"}, **extra)
 
 
-def agents_running(tmp_path, *lines):
-    return sl.background_agents_running(write_transcript(tmp_path, *lines))
+def tasks_running(tmp_path, *lines):
+    return sl.background_tasks_running(write_transcript(tmp_path, *lines))
 
 
 def test_background_agent_running_until_notified(tmp_path):
-    assert agents_running(tmp_path, prompt(), launched("a"))
-    assert not agents_running(tmp_path, prompt(), launched("a"), finished("a"))
+    assert tasks_running(tmp_path, prompt(), launched("a"))
+    assert not tasks_running(tmp_path, prompt(), launched("a"), finished("a"))
 
 
 def test_background_agents_need_every_notification(tmp_path):
-    assert agents_running(tmp_path, launched("a"), launched("b"), finished("a"))
-    assert not agents_running(tmp_path, launched("a"), launched("b"), finished("a"), finished("b"))
+    assert tasks_running(tmp_path, launched("a"), launched("b"), finished("a"))
+    assert not tasks_running(tmp_path, launched("a"), launched("b"), finished("a"), finished("b"))
 
 
 def test_background_agents_span_turns(tmp_path):
-    assert agents_running(tmp_path, prompt(), launched("a"), prompt("next"), tool_use("t"), tool_result("t"))
+    assert tasks_running(tmp_path, prompt(), launched("a"), prompt("next"), tool_use("t"), tool_result("t"))
 
 
 def test_background_agent_ignores_unrelated_notifications_and_sidechain(tmp_path):
-    assert agents_running(tmp_path, launched("a"), finished("other"))
-    assert not agents_running(tmp_path, launched("a", isSidechain=True))
-    assert agents_running(tmp_path, launched("a"), finished("a", isSidechain=True))
+    assert tasks_running(tmp_path, launched("a"), finished("other"))
+    assert not tasks_running(tmp_path, launched("a", isSidechain=True))
+    assert tasks_running(tmp_path, launched("a"), finished("a", isSidechain=True))
 
 
 def test_foreground_tool_results_are_not_background_agents(tmp_path):
-    assert not agents_running(tmp_path, prompt(), tool_use("a"), tool_result("a"))
+    assert not tasks_running(tmp_path, prompt(), tool_use("a"), tool_result("a"))
 
 
 def test_background_agents_unreadable_or_empty(tmp_path):
-    assert not sl.background_agents_running("")
-    assert not sl.background_agents_running(str(tmp_path / "missing.jsonl"))
-    assert not agents_running(tmp_path, "not json", "[1, 2]", "")
+    assert not sl.background_tasks_running("")
+    assert not sl.background_tasks_running(str(tmp_path / "missing.jsonl"))
+    assert not tasks_running(tmp_path, "not json", "[1, 2]", "")
+
+
+def shell_launched(task_id):
+    return entry("user", 20, message={"content": [{"type": "tool_result"}]},
+                 toolUseResult={"stdout": "", "backgroundTaskId": task_id})
+
+
+def notice(task_id):
+    return f"<task-notification>\n<task-id>{task_id}</task-id>\n<status>completed</status>\n</task-notification>"
+
+
+def test_background_shell_running_until_notified(tmp_path):
+    assert tasks_running(tmp_path, prompt(), shell_launched("b1"))
+    assert not tasks_running(tmp_path, prompt(), shell_launched("b1"), finished("b1"))
+    assert tasks_running(tmp_path, shell_launched("b1"), launched("a"), finished("b1"))
+
+
+def test_background_task_finished_by_notification_absorbed_mid_turn(tmp_path):
+    enqueued = json.dumps({"type": "queue-operation", "operation": "enqueue", "content": notice("b1")})
+    attached = json.dumps({"type": "attachment", "isSidechain": False,
+                           "attachment": {"type": "queued_command", "prompt": notice("a")}})
+    assert not tasks_running(tmp_path, shell_launched("b1"), enqueued)
+    assert not tasks_running(tmp_path, launched("a"), attached)
+
+
+def test_background_task_finished_by_task_stop(tmp_path):
+    stopped = entry("user", 5, message={"content": [{"type": "tool_result"}]},
+                    toolUseResult={"message": "Successfully stopped task: b1 (sleep 99)", "task_id": "b1"})
+    assert not tasks_running(tmp_path, shell_launched("b1"), stopped)
 
 
 # ---------------------------------------------------------------------------
@@ -583,6 +612,22 @@ def test_last_prompt_unknown(tmp_path):
 # build_context
 # ---------------------------------------------------------------------------
 
+def boundary(seconds_ago, **extra):
+    return entry("system", seconds_ago, subtype="compact_boundary", content="Conversation compacted", **extra)
+
+
+def test_last_compaction_is_latest_main_thread_boundary(tmp_path):
+    path = write_transcript(tmp_path, boundary(300), prompt(), boundary(60), boundary(10, isSidechain=True))
+    assert sl.last_compaction(path) == NOW - 60
+
+
+def test_last_compaction_unknown(tmp_path):
+    assert sl.last_compaction("") is None
+    assert sl.last_compaction(str(tmp_path / "missing.jsonl")) is None
+    assert sl.last_compaction(write_transcript(tmp_path, prompt(), "not json", "[1]",
+                                               json.dumps({"subtype": "compact_boundary"}))) is None
+
+
 def test_build_context_maps_fields(tmp_path):
     seen = []
     ctx = sl.build_context(
@@ -591,16 +636,18 @@ def test_build_context_maps_fields(tmp_path):
         env={"TMUX_PANE": "%2"},
         _cache_left_fn=lambda expires_at, path, ttl: seen.append((expires_at, path, ttl)) or 77,
         _tool_in_flight_fn=lambda path: path == "/tmp/t.jsonl",
-        _background_agents_fn=lambda path: path != "/tmp/t.jsonl",
+        _background_tasks_fn=lambda path: path != "/tmp/t.jsonl",
         _awaiting_response_fn=lambda path: path == "/tmp/t.jsonl",
         _last_prompt_fn=lambda path: f"last of {path}",
+        _last_compaction_fn=lambda path: 7.0 if path == "/tmp/t.jsonl" else None,
         _now=lambda: 42.0,
     )
     assert seen == [(99, "/tmp/t.jsonl", 3600)]
     assert (ctx.session_id, ctx.total_in, ctx.cache_remaining, ctx.tool_in_flight) == ("s1", 123_456, 77, True)
-    assert ctx.background_agents is False
+    assert ctx.background_tasks is False
     assert ctx.awaiting_response is True
     assert ctx.last_prompt == "last of /tmp/t.jsonl"
+    assert (ctx.ctx_size, ctx.last_compaction) == (1_000_000, 7.0)
     assert ctx.env == {"TMUX_PANE": "%2"}
     assert ctx.now == 42.0
 
