@@ -442,7 +442,9 @@ def build_segments(
 
     # 4. Context fill
     if used_pct is not None:
+        # used_percentage is relative to the auto-compact window, which can be smaller than context_window_size
         used_int = round(float(used_pct))
+        fill_int = round(total_in / ctx_size * 100) if total_in and ctx_size else used_int
         if used_int >= ctx_crit:
             color = RED
         elif used_int >= ctx_warn:
@@ -450,9 +452,9 @@ def build_segments(
         else:
             color = GREEN
         size = f"/{format_tokens(ctx_size)}" if ctx_size else ""
-        fill = f"{format_tokens(total_in)}{size} ({used_int}%)" if total_in else f"{used_int}%"
+        fill = f"{format_tokens(total_in)}{size} ({fill_int}%)" if total_in else f"{fill_int}%"
         if context_bar:
-            filled = min(round(used_int / 100 * bar_width), bar_width)
+            filled = min(round(fill_int / 100 * bar_width), bar_width)
             fill = "█" * filled + "░" * (bar_width - filled) + " " + fill
         else:
             fill = "📚 " + fill

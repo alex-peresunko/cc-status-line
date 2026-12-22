@@ -432,14 +432,21 @@ def test_build_segments_tokens_absent_without_usage():
 
 def test_build_segments_ctx_icon_instead_of_bar_by_default():
     text = joined(make_segments())
-    assert "| 📚 123k/1M (30%) |" in text
+    assert "| 📚 123k/1M (12%) |" in text
     assert "█" not in text and "░" not in text
 
 
 def test_build_segments_ctx_bar_shows_context_size():
-    assert "███░░░░░░░ 123k/1M (30%) |" in joined(make_segments(context_bar=True))
+    assert "█░░░░░░░░░ 123k/1M (12%) |" in joined(make_segments(context_bar=True))
     assert "███░░░░░░░ 123k (30%) |" in joined(make_segments(context_bar=True, ctx_size=0))
     assert "███░░░░░░░ 30% |" in joined(make_segments(context_bar=True, total_in=0))
+
+
+def test_context_percent_is_of_full_window_and_color_of_auto_compact_window():
+    segs = make_segments(total_in=200_000, ctx_size=1_000_000, used_pct=54.0)
+    seg = next(s for s in segs if "📚" in s)
+    assert "200k/1M (20%)" in seg
+    assert sl.YELLOW in seg
 
 
 def test_build_segments_ctx_bar_green():

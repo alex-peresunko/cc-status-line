@@ -26,7 +26,7 @@ Model and effort · project and branch · token totals · session cost · contex
 | Location | `cc-status-line:main` | Project folder and current git branch |
 | Tokens | `↓48k R12.4M W610k` | Session totals: output tokens, cache reads, cache writes |
 | Cost | `$3.4612` | Session cost in USD as estimated by Claude Code from list prices (grey); hidden on subscription logins |
-| Context | `📚 231k/1M (23%)` | Context window fill. Green, then yellow from 50%, red from 80%. `context_bar = true` shows a `██░░░░░░░░` bar instead of the icon |
+| Context | `📚 231k/1M (23%)` | Context window fill, as a share of the full window. Green, then yellow from 50%, red from 80% of the auto-compact window, which can be smaller. `context_bar = true` shows a `██░░░░░░░░` bar instead of the icon |
 | Cache | `⧗ 4:07` | Time until the prompt cache expires. Yellow under 2 minutes, red under 30 seconds |
 | Rate limits | `5h:31% (3h:12m) 7d:64% (2d:5h)` | Usage of the 5-hour and 7-day limits, and time to reset |
 
@@ -75,7 +75,7 @@ Settings live in `statusline.toml` in the config folder. The file is re-read on 
 
 ```toml
 [display]
-ctx_warn  = 50       # context % where the context fill turns yellow
+ctx_warn  = 50       # % of the auto-compact window where the context fill turns yellow
 ctx_crit  = 80       # ... and red
 context_bar = false  # a progress bar instead of the 📚 icon before the context fill
 bar_width = 10       # characters in that bar
